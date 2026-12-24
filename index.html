@@ -1,0 +1,657 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>Merry Christmas</title>
+<style>
+@font-face{
+  font-family:'GV';
+  font-weight:400; font-style:normal; font-display:swap;
+  src:url('https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/greatvibes/GreatVibes-Regular.ttf') format('truetype');
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#04070f;overflow:hidden}
+body{font-family:-apple-system,"Segoe UI","PingFang SC","Noto Sans SC",sans-serif}
+#c{position:fixed;inset:0;display:block}
+.hud{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+
+.topbar{position:absolute;left:0;right:0;top:calc(12px + env(safe-area-inset-top));
+  display:flex;justify-content:center;gap:8px;padding:0 12px}
+.btn{pointer-events:auto;font-family:inherit;font-size:13px;font-weight:500;
+  padding:7px 14px;border-radius:999px;cursor:pointer;white-space:nowrap;
+  color:#dbe7ff;background:rgba(20,32,60,.5);
+  border:1px solid rgba(150,185,255,.32);
+  -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);
+  transition:transform .15s ease, background .2s ease}
+.btn:active{transform:scale(.95);background:rgba(60,90,150,.62)}
+
+.toptext{position:absolute;left:0;right:0;top:calc(58px + env(safe-area-inset-top));
+  text-align:center;font-size:12.5px;letter-spacing:.22em;padding:0 18px;
+  color:rgba(190,215,255,.75);
+  text-shadow:0 0 20px rgba(130,180,255,.45)}
+.toptext:empty{display:none}
+
+.bottom{position:absolute;left:0;right:0;bottom:calc(22px + env(safe-area-inset-bottom));
+  text-align:center;padding:0 12px}
+.title{font-family:'GV',Georgia,'Times New Roman',serif;
+  font-size:clamp(32px,11.5vw,64px);line-height:1.06;margin-bottom:4px;
+  color:#f4f8ff;
+  text-shadow:0 0 34px rgba(150,200,255,.5),0 0 90px rgba(110,165,255,.28)}
+.sub{font-size:11.5px;letter-spacing:.34em;padding-left:.34em;
+  color:rgba(190,215,255,.6)}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="hud">
+  <div class="topbar">
+    <button class="btn" id="btnReplay">↻ Replay</button>
+    <button class="btn" id="btnSnow">Snow +</button>
+    <button class="btn" id="btnMusic">♪ 音乐</button>
+    <button class="btn" id="btnDl">下载源码</button>
+  </div>
+  <div class="toptext" id="toptext"></div>
+  <div class="bottom">
+    <div class="title" id="title"></div>
+    <div class="sub" id="sub"></div>
+  </div>
+</div>
+<script>
+/* ================= 可编辑区（改这里就能换文字） ================= */
+const CONFIG = {
+  topText:    '大肥鱼汐汐 · 圣诞节快乐', // 顶部那行小字，留空 '' 就不显示
+  title:      'Merry Christmas',      // 底部大标题
+  bottomText: '2026'                  // 底部小字
+};
+/* 也可以用 URL 参数覆盖：?top=xxx&title=xxx&bottom=xxx */
+/* =============================================================== */
+
+const qs = new URLSearchParams(location.search);
+const CN = {
+  top:    qs.get('top')    ?? CONFIG.topText,
+  title:  qs.get('title')  ?? CONFIG.title,
+  bottom: qs.get('bottom') ?? CONFIG.bottomText
+};
+document.getElementById('toptext').textContent = CN.top;
+document.getElementById('title').textContent   = CN.title;
+document.getElementById('sub').textContent     = CN.bottom;
+
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d', { alpha:false });
+const TAU = Math.PI * 2;
+const clamp = (v,a,b)=> v<a?a:(v>b?b:v);
+const easeOut = t=> 1-Math.pow(1-t,3);
+const rnd = (a,b)=> a + Math.random()*(b-a);
+
+let W=0,H=0,DPR=1;
+let cx=0, baseY=0, treeH=0, treeR=0, topY=0;
+let P = { needles:[], strands:[], balls:[], gifts:[], code:[] };
+
+const DUR = 3400;
+const GIFT_SPEC = [
+  {x:-0.92,w:30,h:34,col:'#2a3b63',top:'#3d5383',rib:'#e6c877'},
+  {x:-0.66,w:40,h:50,col:'#dfe7f6',top:'#f4f8ff',rib:'#d7b35f'},
+  {x:-0.30,w:34,h:40,col:'#1b2a4a',top:'#2c3f68',rib:'#e6c877'},
+  {x: 0.06,w:28,h:32,col:'#e8eef9',top:'#ffffff',rib:'#cfa94f'},
+  {x: 0.36,w:42,h:48,col:'#22355c',top:'#324a78',rib:'#e6c877'},
+  {x: 0.72,w:30,h:36,col:'#dce6f6',top:'#f2f7ff',rib:'#d7b35f'},
+  {x: 0.98,w:22,h:26,col:'#31456e',top:'#40598c',rib:'#e6c877'}
+];
+const CODE_LINES = [
+  "const frost = new Frost();",
+  "for (const tip of needles) {",
+  "  frost.settle(tip, {",
+  "    tint: 'moon silver',",
+  "    weight: 0.08",
+  "  });",
+  "}",
+  "",
+  "function windLights(t) {",
+  "  const silk = spiral(t);",
+  "  silk.wind('ice blue');",
+  "  silk.wind('pale gold');",
+  "  silk.roll();",
+  "}"
+];
+
+/* ---------------- 场景构建 ---------------- */
+function buildScene(){
+  cx = W/2;
+  treeH = Math.min(H*0.62, W*1.55);
+  baseY = H*0.76;
+  treeR = Math.min(treeH*0.30, W*0.40);
+  topY  = baseY - treeH;
+
+  const needles=[], balls=[], strands=[], gifts=[];
+
+  // 针叶（霜白/银蓝粒子）
+  const NN = W < 520 ? 1500 : 2400;
+  for(let i=0;i<NN;i++){
+    const t = 1 - Math.cbrt(Math.random());      // 底部更密
+    const th = Math.random()*TAU;
+    const j = 0.78 + Math.random()*0.34;
+    const rr = treeR*(1-t)*j;
+    const r = Math.random();
+    needles.push({
+      t,
+      x: cx + Math.cos(th)*rr,
+      y: baseY - t*treeH + rnd(-3,3),
+      s: rnd(0.9,2.3),
+      a: rnd(0.20,0.85),
+      ph: Math.random()*TAU,
+      kind: r<0.13 ? 1 : (r<0.38 ? 2 : 0)        // 0冷白 1暖金 2冰蓝
+    });
+  }
+
+  // 螺旋灯带
+  const strandCols = ['#ffd98c','#9ed5ff','#fff2cc','#cdbcff','#ffd98c'];
+  for(let s=0;s<5;s++){
+    const phase = (s/5)*TAU + 0.5;
+    const turns = 3.0 + (s%3)*0.45;
+    const pts = [];
+    const N = 64;
+    for(let i=0;i<=N;i++){
+      const t = i/N;
+      const th = phase + t*turns*TAU;
+      const rr = treeR*(1-t)*1.10;
+      pts.push({ t, x: cx + Math.cos(th)*rr, y: baseY - t*treeH });
+    }
+    strands.push({ pts, col: strandCols[s], sp: 0.7 + (s%2)*0.5, phase: s*1.7 });
+  }
+
+  // 挂球
+  const ballCols = ['#f7c96c','#a9c9ff','#eda9d4','#fff0cc','#8fe2ea'];
+  for(let i=0;i<72;i++){
+    const t = 1 - Math.pow(Math.random(), 0.55);
+    const th = Math.random()*TAU;
+    const rr = treeR*(1-t)*rnd(0.92,1.04);
+    balls.push({
+      t,
+      x: cx + Math.cos(th)*rr,
+      y: baseY - t*treeH,
+      r: rnd(3.0,6.0),
+      col: ballCols[(Math.random()*ballCols.length)|0],
+      ph: Math.random()*TAU
+    });
+  }
+
+  // 礼物盒
+  const gs = clamp(W/390, 0.7, 1.25);
+  for(const g of GIFT_SPEC){
+    gifts.push({
+      t: rnd(0.02,0.10),
+      x: cx + g.x*treeR*1.10,
+      y: baseY + rnd(2,26),
+      w: g.w*gs, h: g.h*gs,
+      col: g.col, top: g.top, rib: g.rib
+    });
+  }
+  gifts.sort((a,b)=> a.y - b.y);
+
+  P = { needles, balls, strands, gifts, code: CODE_LINES };
+}
+
+function resize(){
+  DPR = Math.min(2, window.devicePixelRatio || 1);
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width  = Math.round(W*DPR);
+  canvas.height = Math.round(H*DPR);
+  canvas.style.width  = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  buildScene();
+}
+
+/* ---------------- 工具 ---------------- */
+function vis(t, p){
+  const start = t*0.62;
+  return clamp((p - start)/0.38, 0, 1);
+}
+function rr(x,y,w,h,r){
+  r = Math.min(r, w/2, h/2);
+  ctx.beginPath();
+  ctx.moveTo(x+r,y);
+  ctx.arcTo(x+w,y,x+w,y+h,r);
+  ctx.arcTo(x+w,y+h,x,y+h,r);
+  ctx.arcTo(x,y+h,x,y,r);
+  ctx.arcTo(x,y,x+w,y,r);
+  ctx.closePath();
+}
+
+/* ---------------- 雪花 ---------------- */
+let snow = [];
+let snowTarget = 160;
+function makeFlake(anyY){
+  return {
+    x: Math.random()*W,
+    y: anyY ? Math.random()*H : -14,
+    r: rnd(0.8,3.0),
+    vy: rnd(14,42),
+    amp: rnd(8,26),
+    ph: Math.random()*TAU,
+    a: rnd(0.22,0.80)
+  };
+}
+function ensureSnow(n){
+  while(snow.length < n) snow.push(makeFlake(true));
+  while(snow.length > n) snow.pop();
+}
+let T = 0;
+function updateSnow(dt){
+  for(const f of snow){
+    f.y += f.vy*dt;
+    f.x += Math.sin(T*0.8 + f.ph)*f.amp*dt;
+    if(f.y > H + 14){ f.y = -14; f.x = Math.random()*W; }
+    if(f.x < -30) f.x = W + 30;
+    if(f.x > W + 30) f.x = -30;
+  }
+}
+function drawSnow(){
+  ctx.globalCompositeOperation = 'source-over';
+  for(const f of snow){
+    if(f.r > 2.2){
+      ctx.fillStyle = `rgba(210,230,255,${f.a*0.16})`;
+      ctx.beginPath(); ctx.arc(f.x,f.y,f.r*2.6,0,TAU); ctx.fill();
+    }
+    ctx.fillStyle = `rgba(226,240,255,${f.a})`;
+    ctx.beginPath(); ctx.arc(f.x,f.y,f.r,0,TAU); ctx.fill();
+  }
+}
+
+/* ---------------- 绘制各层 ---------------- */
+function drawBG(){
+  const g = ctx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,   '#04070f');
+  g.addColorStop(0.52,'#0a1730');
+  g.addColorStop(0.80,'#122544');
+  g.addColorStop(1,   '#050a15');
+  ctx.fillStyle = g;
+  ctx.fillRect(0,0,W,H);
+
+  const rg = ctx.createRadialGradient(cx, baseY-treeH*0.42, 0, cx, baseY-treeH*0.42, Math.max(W,H)*0.62);
+  rg.addColorStop(0,'rgba(60,110,190,0.20)');
+  rg.addColorStop(1,'rgba(0,0,0,0)');
+  ctx.fillStyle = rg;
+  ctx.fillRect(0,0,W,H);
+}
+
+function drawCode(now){
+  ctx.save();
+  ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  const x = W*0.05;
+  const lh = 13;
+  const startY = H*0.18;
+  const drift = Math.sin(now*0.0002)*2;
+  for(let i=0;i<P.code.length;i++){
+    const a = 0.05 + (i%3===0 ? 0.035 : 0);
+    ctx.fillStyle = `rgba(150,185,255,${a})`;
+    ctx.fillText(P.code[i], x + drift*((i%2)?1:0.4), startY + i*lh);
+  }
+  ctx.restore();
+}
+
+function drawTreeGlow(p){
+  const v = clamp(p*1.1,0,1);
+  if(v<=0) return;
+  ctx.globalCompositeOperation = 'lighter';
+  const gx = cx, gy = baseY - treeH*0.42;
+  const R  = treeH*0.75;
+  const g = ctx.createRadialGradient(gx,gy,0,gx,gy,R);
+  g.addColorStop(0,   `rgba(120,175,255,${0.10*v})`);
+  g.addColorStop(0.5, `rgba(80,130,215,${0.05*v})`);
+  g.addColorStop(1,   'rgba(60,100,180,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(gx-R, gy-R, R*2, R*2);
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+function drawNeedles(p, now){
+  ctx.globalCompositeOperation = 'lighter';
+  for(const n of P.needles){
+    const v = vis(n.t, p);
+    if(v<=0.01) continue;
+    const tw = 0.7 + 0.3*Math.sin(now*0.0022 + n.ph);
+    const a  = n.a*v*tw;
+    ctx.fillStyle = n.kind===1 ? `rgba(255,226,178,${a})`
+                  : n.kind===2 ? `rgba(160,205,255,${a})`
+                  :              `rgba(214,232,255,${a})`;
+    ctx.fillRect(n.x-n.s*0.5, n.y-n.s*0.5, n.s, n.s);
+  }
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+function drawStrands(p, now){
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.lineCap = 'round';
+  for(const st of P.strands){
+    const pts = st.pts;
+    for(let i=0;i<pts.length-1;i++){
+      const a0 = pts[i], a1 = pts[i+1];
+      const v = vis(a0.t, p);
+      if(v<=0.01) continue;
+      const flow = 0.35 + 0.65*Math.pow(0.5 + 0.5*Math.sin(a0.t*11 - now*0.0025*st.sp + st.phase), 2);
+      ctx.strokeStyle = `rgba(${(parseInt(st.col.slice(1,3),16))},${parseInt(st.col.slice(3,5),16)},${parseInt(st.col.slice(5,7),16)},${0.5*v*flow})`;
+      ctx.lineWidth = 0.9 + 1.8*flow;
+      ctx.beginPath();
+      ctx.moveTo(a0.x,a0.y);
+      ctx.lineTo(a1.x,a1.y);
+      ctx.stroke();
+    }
+  }
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+function drawBalls(p, now){
+  ctx.globalCompositeOperation = 'lighter';
+  for(const b of P.balls){
+    const v = vis(b.t, p);
+    if(v<=0.01) continue;
+    const gl = 0.55 + 0.45*Math.sin(now*0.0016 + b.ph);
+    ctx.fillStyle = `rgba(${parseInt(b.col.slice(1,3),16)},${parseInt(b.col.slice(3,5),16)},${parseInt(b.col.slice(5,7),16)},${0.10*v*gl})`;
+    ctx.beginPath(); ctx.arc(b.x,b.y,b.r*3.2,0,TAU); ctx.fill();
+    ctx.fillStyle = `rgba(${parseInt(b.col.slice(1,3),16)},${parseInt(b.col.slice(3,5),16)},${parseInt(b.col.slice(5,7),16)},${0.85*v})`;
+    ctx.beginPath(); ctx.arc(b.x,b.y,b.r,0,TAU); ctx.fill();
+    ctx.fillStyle = `rgba(255,255,255,${0.7*v})`;
+    ctx.beginPath(); ctx.arc(b.x-b.r*0.32, b.y-b.r*0.34, b.r*0.34, 0, TAU); ctx.fill();
+  }
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+function starPath(x,y,r1,r2,rot){
+  ctx.beginPath();
+  for(let i=0;i<10;i++){
+    const r = (i%2) ? r2 : r1;
+    const a = rot + i*Math.PI/5;
+    const px = x + Math.cos(a)*r, py = y + Math.sin(a)*r;
+    i ? ctx.lineTo(px,py) : ctx.moveTo(px,py);
+  }
+  ctx.closePath();
+}
+
+function drawStar(p, now){
+  const v = vis(0.96, p);
+  if(v<=0.01) return;
+  const x = cx, y = topY - 2;
+  const pulse = 0.85 + 0.15*Math.sin(now*0.002);
+  ctx.globalCompositeOperation = 'lighter';
+
+  const R = treeR*0.55;
+  const g = ctx.createRadialGradient(x,y,0,x,y,R);
+  g.addColorStop(0,    `rgba(255,246,214,${0.55*v*pulse})`);
+  g.addColorStop(0.25, `rgba(255,226,150,${0.18*v})`);
+  g.addColorStop(1,    'rgba(255,220,140,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(x,y,R,0,TAU); ctx.fill();
+
+  // 横向光芒
+  ctx.strokeStyle = `rgba(255,240,200,${0.26*v})`;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(x - R*0.95, y);
+  ctx.lineTo(x + R*0.95, y);
+  ctx.stroke();
+
+  const sr = treeR*0.16;
+  starPath(x, y, sr, sr*0.42, -Math.PI/2);
+  ctx.fillStyle = `rgba(255,246,214,${0.98*v})`;
+  ctx.fill();
+  ctx.fillStyle = `rgba(255,255,255,${v})`;
+  ctx.beginPath(); ctx.arc(x,y,sr*0.32,0,TAU); ctx.fill();
+
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+function drawGifts(p){
+  ctx.globalCompositeOperation = 'source-over';
+  for(const g of P.gifts){
+    const v = vis(g.t, p);
+    if(v<=0.01) continue;
+    ctx.globalAlpha = v;
+
+    ctx.fillStyle = 'rgba(0,0,0,0.4)';
+    ctx.beginPath();
+    ctx.ellipse(g.x, g.y+1, g.w*0.75, g.h*0.10, 0, 0, TAU);
+    ctx.fill();
+
+    ctx.fillStyle = g.col;
+    rr(g.x-g.w/2, g.y-g.h, g.w, g.h, 2.5);
+    ctx.fill();
+
+    ctx.fillStyle = g.top;
+    ctx.beginPath();
+    ctx.moveTo(g.x-g.w/2, g.y-g.h);
+    ctx.lineTo(g.x-g.w*0.34, g.y-g.h-g.h*0.16);
+    ctx.lineTo(g.x+g.w*0.34, g.y-g.h-g.h*0.16);
+    ctx.lineTo(g.x+g.w/2, g.y-g.h);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = g.rib;
+    ctx.fillRect(g.x-g.w*0.06, g.y-g.h, g.w*0.12, g.h);
+    ctx.fillRect(g.x-g.w/2, g.y-g.h*0.62, g.w, g.h*0.10);
+
+    ctx.globalAlpha = 1;
+  }
+}
+
+function drawGroundGlow(p){
+  const v = clamp(p*1.2,0,1);
+  if(v<=0) return;
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.save();
+  ctx.translate(cx, baseY+12);
+  ctx.scale(1, 0.42);
+  const R = treeR*1.9;
+  const g = ctx.createRadialGradient(0,0,0,0,0,R);
+  g.addColorStop(0, `rgba(120,170,255,${0.14*v})`);
+  g.addColorStop(1, 'rgba(60,110,200,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(-R,-R,R*2,R*2);
+  ctx.restore();
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+/* ---------------- 主循环 ---------------- */
+let last = 0, startTime = performance.now();
+let prog = 0;
+function frame(now){
+  if(!last) last = now;
+  const dt = Math.min(0.05, (now-last)/1000);
+  last = now;
+  T = now/1000;
+
+  prog = clamp((now - startTime)/DUR, 0, 1);
+  const p = easeOut(prog);
+
+  updateSnow(dt);
+  drawBG();
+  drawCode(now);
+  drawTreeGlow(p);
+  drawNeedles(p, now);
+  drawStrands(p, now);
+  drawBalls(p, now);
+  drawStar(p, now);
+  drawGifts(p);
+  drawGroundGlow(p);
+  drawSnow();
+
+  requestAnimationFrame(frame);
+}
+
+/* ---------------- 按钮 ---------------- */
+document.getElementById('btnReplay').addEventListener('click', ()=>{
+  startTime = performance.now();
+  prog = 0;
+});
+document.getElementById('btnSnow').addEventListener('click', ()=>{
+  snowTarget = Math.min(700, snowTarget + 140);
+  ensureSnow(snowTarget);
+});
+
+/* ---------------- 圣诞音乐（Web Audio 合成 Last Christmas） ---------------- */
+const MUSIC_NOTE = {
+  G4:392.00, A4:440.00, B4:493.88,
+  C5:523.25, D5:587.33, E5:659.25, F5:698.46, G5:783.99, A5:880.00, B5:987.77
+};
+/* 1=C 简谱：2322 1313 2221 1535 … 每项 [音名, 时值(八分音符)] */
+const LAST_XMAS = [
+  // Last Christmas, I gave you my heart
+  ['D5',1],['E5',1],['D5',1],['D5',1],['C5',1],['E5',1],['C5',1],['E5',1],
+  ['D5',1],['D5',1],['D5',1],['C5',1],['C5',1],['G5',1],['E5',1],['G5',2],
+  // But the very next day, you gave it away
+  ['D5',1],['E5',1],['D5',1],['D5',1],['C5',1],['E5',1],['C5',1],['E5',1],
+  ['D5',1],['D5',1],['D5',1],['G5',1],['D5',1],['E5',1],['C5',1],['E5',1],
+  ['G5',1],['A5',1],['G5',1],['G5',1],['F5',1],['A5',1],['F5',1],['A5',2],
+  // 循环再来
+  ['D5',1],['E5',1],['D5',1],['D5',1],['C5',1],['E5',1],['C5',1],['E5',1],
+  ['D5',1],['D5',1],['D5',1],['C5',1],['C5',1],['G5',1],['E5',1],['G5',2]
+];
+const BEAT = 0.28;
+let audioCtx = null, masterGain = null, noteBus = null;
+let musicOn = false, schedTimer = null, nextTime = 0, noteIdx = 0, startedAt = 0;
+
+function initAudio(){
+  if(audioCtx) return;
+  const AC = window.AudioContext || window.webkitAudioContext;
+  audioCtx = new AC();
+
+  const comp = audioCtx.createDynamicsCompressor();
+  comp.threshold.value = -18;
+  comp.knee.value = 20;
+  comp.ratio.value = 4;
+
+  masterGain = audioCtx.createGain();
+  masterGain.gain.value = 0.95;
+  masterGain.connect(comp);
+  comp.connect(audioCtx.destination);
+
+  noteBus = audioCtx.createGain();
+  noteBus.gain.value = 0.50;
+  noteBus.connect(masterGain);
+
+  const dly = audioCtx.createDelay(1.0);
+  dly.delayTime.value = 0.19;
+  const fb = audioCtx.createGain(); fb.gain.value = 0.26;
+  const wet = audioCtx.createGain(); wet.gain.value = 0.32;
+  noteBus.connect(dly);
+  dly.connect(fb); fb.connect(dly);
+  dly.connect(wet); wet.connect(masterGain);
+}
+
+function playNote(freq, t, dur){
+  const g = audioCtx.createGain();
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(1.0, t + 0.012);
+  g.gain.exponentialRampToValueAtTime(0.0008, t + dur*0.85);
+  g.gain.setValueAtTime(0, t + dur);
+  g.connect(noteBus);
+
+  const o = audioCtx.createOscillator();
+  o.type = 'sine';
+  o.frequency.value = freq;
+  o.connect(g);
+  o.start(t); o.stop(t + dur);
+
+  const o2 = audioCtx.createOscillator();
+  const g2 = audioCtx.createGain();
+  o2.type = 'triangle';
+  o2.frequency.value = freq * 2.01;
+  g2.gain.setValueAtTime(0, t);
+  g2.gain.linearRampToValueAtTime(0.35, t + 0.008);
+  g2.gain.exponentialRampToValueAtTime(0.0008, t + dur*0.5);
+  g2.connect(noteBus);
+  o2.connect(g2);
+  o2.start(t); o2.stop(t + dur*0.6);
+}
+
+function scheduleMusic(){
+  if(!musicOn) return;
+  const now = audioCtx.currentTime;
+  while(nextTime < now + 0.6){
+    const [name, beats] = LAST_XMAS[noteIdx];
+    const dur = beats * BEAT;
+    playNote(MUSIC_NOTE[name], nextTime, dur*0.95);
+    nextTime += dur;
+    noteIdx = (noteIdx + 1) % LAST_XMAS.length;
+  }
+  schedTimer = setTimeout(scheduleMusic, 120);
+}
+
+function startMusic(){
+  if(!audioCtx || musicOn) return;
+  musicOn = true;
+  startedAt = performance.now();
+  noteIdx = 0;
+  nextTime = audioCtx.currentTime + 0.12;
+  scheduleMusic();
+  btnMusic.textContent = '♪ 音乐 开';
+}
+function stopMusic(){
+  musicOn = false;
+  clearTimeout(schedTimer);
+  btnMusic.textContent = '♪ 音乐';
+}
+
+/* 尝试直接播放；被浏览器拦住时，第一次触碰页面就自动响 */
+function kickStart(){
+  if(!audioCtx) initAudio();
+  if(audioCtx.state === 'suspended') audioCtx.resume();
+  if(!musicOn && audioCtx.state === 'running') startMusic();
+  else if(!musicOn){
+    audioCtx.resume().then(()=>{ if(!musicOn) startMusic(); }).catch(()=>{});
+  }
+}
+
+function attemptAutoplay(){
+  initAudio();
+  kickStart();
+  const once = ()=> kickStart();
+  document.addEventListener('pointerdown', once, { once:true, passive:true });
+  document.addEventListener('touchstart', once, { once:true, passive:true });
+  document.addEventListener('keydown', once, { once:true });
+}
+
+const btnMusic = document.getElementById('btnMusic');
+btnMusic.addEventListener('click', ()=>{
+  initAudio();
+  if(audioCtx.state === 'suspended') audioCtx.resume();
+  if(performance.now() - startedAt < 450) return;   // 刚被自动启动，忽略这次点击
+  if(musicOn) stopMusic(); else startMusic();
+});
+
+document.getElementById('btnDl').addEventListener('click', async ()=>{
+  let html = null;
+  try{
+    const r = await fetch(location.href, { cache:'no-store' });
+    if(r.ok) html = await r.text();
+  }catch(e){}
+  if(!html){
+    html = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+  }
+  const blob = new Blob([html], { type:'text/html;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'snowletter.html';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 3000);
+});
+
+/* ---------------- 启动 ---------------- */
+resize();
+ensureSnow(snowTarget);
+let rt;
+window.addEventListener('resize', ()=>{
+  clearTimeout(rt);
+  rt = setTimeout(resize, 120);
+});
+attemptAutoplay();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
